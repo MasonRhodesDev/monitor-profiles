@@ -5,20 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test
-      - run: cargo test --all-features
+  default-features:
+    uses: MasonRhodesDev/packaging-workflows/.github/workflows/rust-ci.yml@3d0c5630674f086918226d0140c51b97887c799f # v1
+  all-features:
+    uses: MasonRhodesDev/packaging-workflows/.github/workflows/rust-ci.yml@3d0c5630674f086918226d0140c51b97887c799f # v1
+    with:
+      cargo-flags: --all-features
