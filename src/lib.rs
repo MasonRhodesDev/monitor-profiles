@@ -16,14 +16,14 @@
 //! panic and never a failed load.
 
 pub mod layout;
+#[cfg(feature = "hyprland-render")]
+pub mod legacy;
 pub mod matching;
 pub mod model;
 pub mod parse;
-pub mod serialize;
-#[cfg(feature = "hyprland-render")]
-pub mod legacy;
 #[cfg(feature = "hyprland-render")]
 pub mod render;
+pub mod serialize;
 
 pub use layout::{
     ConnectedOutput, ResolvedLayout, ResolvedOutput, resolve, resolve_all, valid_scale,
@@ -32,4 +32,3 @@ pub use matching::{match_in_signature, select, select_by};
 pub use model::{EdpPolicy, GpuPref, Mode, Monitor, MonitorIdentity, Profile, WorkspaceRule};
 pub use parse::{Diagnostic, from_toml, load_dir};
 pub use serialize::to_toml;
-

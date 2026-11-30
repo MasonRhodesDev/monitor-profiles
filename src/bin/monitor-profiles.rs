@@ -64,10 +64,10 @@ fn stems_in(dir: &Path) -> Vec<String> {
         if p.extension().and_then(|x| x.to_str()) != Some("toml") {
             continue;
         }
-        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-            if !stem.starts_with('.') {
-                names.push(stem.to_string());
-            }
+        if let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+            && !stem.starts_with('.')
+        {
+            names.push(stem.to_string());
         }
     }
     names.sort();
