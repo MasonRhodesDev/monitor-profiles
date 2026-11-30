@@ -24,6 +24,7 @@ pub mod parse;
 #[cfg(feature = "hyprland-render")]
 pub mod render;
 pub mod serialize;
+pub mod store;
 
 pub use layout::{
     ConnectedOutput, ResolvedLayout, ResolvedOutput, resolve, resolve_all, valid_scale,
@@ -32,3 +33,6 @@ pub use matching::{match_in_signature, select, select_by};
 pub use model::{EdpPolicy, GpuPref, Mode, Monitor, MonitorIdentity, Profile, WorkspaceRule};
 pub use parse::{Diagnostic, from_toml, load_dir};
 pub use serialize::to_toml;
+pub use store::{
+    SaveError, save_profile_toml, user_profiles_dir, validate_profile_name, validate_profile_toml,
+};

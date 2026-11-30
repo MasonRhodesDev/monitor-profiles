@@ -4,11 +4,14 @@
 //! `~/.config/hypr/profiles/*.toml` (per-user overrides) — not in this repo.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use monitor_profiles::{from_toml, legacy, load_dir, render, to_toml};
+use monitor_profiles::{
+    from_toml, legacy, load_dir, render, save_profile_toml, to_toml, user_profiles_dir,
+};
 
 #[derive(Parser)]
 #[command(name = "monitor-profiles", about = "Neutral monitor layout profiles")]
@@ -40,6 +43,15 @@ enum Cmd {
     /// Emit Hyprland apply artifacts (lua/conf) for a named TOML profile.
     /// Adapter output, not a source format — edit the TOML.
     Render { name: String },
+    /// Validate TOML and atomically save it as the user's override profile
+    /// `$XDG_CONFIG_HOME/hypr/profiles/<NAME>.toml` (else `$HOME/.config/...`).
+    /// Never writes the system directory. Refuses content that does not
+    /// parse cleanly, so an existing profile is never replaced by a broken one.
+    Save {
+        name: String,
+        /// TOML to save; `-` or omitted reads stdin.
+        file: Option<PathBuf>,
+    },
 }
 
 fn system_dir() -> PathBuf {
@@ -232,6 +244,43 @@ fn main() -> ExitCode {
             println!("===== {}.conf =====", profile.name);
             print!("{conf}");
             ExitCode::SUCCESS
+        }
+        Cmd::Save { name, file } => {
+            let Some(dir) = user_profiles_dir() else {
+                eprintln!(
+                    "error: cannot resolve the user profile directory; set XDG_CONFIG_HOME or HOME to an absolute path"
+                );
+                return ExitCode::FAILURE;
+            };
+            let text = match file.filter(|p| p.as_os_str() != "-") {
+                Some(path) => {
+                    fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+                }
+                None => {
+                    let mut buf = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut buf)
+                        .map(|_| buf)
+                        .map_err(|e| format!("stdin: {e}"))
+                }
+            };
+            let text = match text {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match save_profile_toml(&dir, &name, &text) {
+                Ok(path) => {
+                    println!("saved {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
         }
     }
 }
