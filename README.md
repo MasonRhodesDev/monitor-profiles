@@ -107,10 +107,11 @@ when `XDG_CONFIG_HOME` is unset). It never writes the system directory. If
 neither variable holds an absolute path, it exits non-zero and writes nothing.
 
 The content must parse with no warnings and at least one monitor, so a broken
-edit can never replace a working profile. The write is atomic: a temp file in
-the same directory is synced, parsed back, then renamed over the target. An
-existing file keeps its permissions, and a symlinked profile is updated at its
-target, so the link survives. Library callers get the same behavior from
+edit can never replace a working profile. The write is atomic because a temp
+file in the same directory is synced, parsed back, and only then renamed over
+the target. An existing file keeps its permissions. A profile path that is a
+symlink is refused rather than followed, so a save can never land outside the
+user directory. Library callers get the same behavior from
 `save_profile_toml(dir, name, text)` and `user_profiles_dir()`.
 
 ## Migration

@@ -11,6 +11,7 @@ use crate::parse::from_toml;
 const USER_PROFILES_SUBDIR: &str = "hypr/profiles";
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum SaveError {
     InvalidName(String),
     InvalidProfile(String),
@@ -92,9 +93,9 @@ pub fn save_profile_toml(dir: &Path, name: &str, text: &str) -> Result<PathBuf, 
     };
 
     fs::create_dir_all(dir).map_err(io_err(dir))?;
-    let target = resolve_target(&dir.join(format!("{name}.toml")))?;
-    let target_dir = target.parent().unwrap_or(dir).to_path_buf();
-    let temp = temp_path(&target_dir, name);
+    let target = dir.join(format!("{name}.toml"));
+    check_target(&target)?;
+    let temp = temp_path(dir, name);
 
     let result = write_and_verify(&temp, &target, name, text, &expected)
         .and_then(|()| fs::rename(&temp, &target).map_err(io_err(&target)));
@@ -102,25 +103,30 @@ pub fn save_profile_toml(dir: &Path, name: &str, text: &str) -> Result<PathBuf, 
         let _ = fs::remove_file(&temp);
     }
     result?;
-    if let Ok(d) = File::open(&target_dir) {
+    if let Ok(d) = File::open(dir) {
         let _ = d.sync_all();
     }
     Ok(target)
 }
 
-fn resolve_target(path: &Path) -> Result<PathBuf, SaveError> {
+fn check_target(path: &Path) -> Result<(), SaveError> {
+    let refuse = |why: String| {
+        Err(SaveError::Io {
+            path: path.to_path_buf(),
+            source: io::Error::other(why),
+        })
+    };
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
-            fs::canonicalize(path).map_err(|source| SaveError::Io {
-                path: path.to_path_buf(),
-                source,
-            })
+            let dest = fs::read_link(path)
+                .map(|d| d.display().to_string())
+                .unwrap_or_else(|_| "an unreadable target".into());
+            refuse(format!(
+                "is a symlink to {dest}; refusing to write through it"
+            ))
         }
-        Ok(meta) if !meta.is_file() => Err(SaveError::Io {
-            path: path.to_path_buf(),
-            source: io::Error::other("exists and is not a regular file"),
-        }),
-        _ => Ok(path.to_path_buf()),
+        Ok(meta) if !meta.is_file() => refuse("exists and is not a regular file".into()),
+        _ => Ok(()),
     }
 }
 
@@ -263,33 +269,45 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn writes_through_symlink_and_keeps_mode() {
+    fn refuses_symlinked_target_and_keeps_mode() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let tmp = TempDir::new("link");
-        let real_dir = tmp.0.join("dotfiles");
-        let link_dir = tmp.0.join("profiles");
-        fs::create_dir_all(&real_dir).unwrap();
-        fs::create_dir_all(&link_dir).unwrap();
-        let real = real_dir.join("desk.toml");
+        let elsewhere = tmp.0.join("elsewhere");
+        let dir = tmp.0.join("profiles");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let real = elsewhere.join("desk.toml");
         fs::write(&real, VALID).unwrap();
-        fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
-        symlink(&real, link_dir.join("desk.toml")).unwrap();
-
+        symlink(&real, dir.join("desk.toml")).unwrap();
         let updated = VALID.replace("1920x1080@60", "3840x2160@60");
-        let written = save_profile_toml(&link_dir, "desk", &updated).unwrap();
-        assert_eq!(written, fs::canonicalize(&real).unwrap());
-        assert!(
-            fs::symlink_metadata(link_dir.join("desk.toml"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        assert_eq!(fs::read_to_string(&real).unwrap(), updated);
+        let err = save_profile_toml(&dir, "desk", &updated).unwrap_err();
+        assert!(err.to_string().contains("symlink"), "{err}");
+        assert_eq!(fs::read_to_string(&real).unwrap(), VALID);
+        assert_eq!(entries(&dir), vec!["desk.toml"]);
+
+        let plain = dir.join("lap.toml");
+        fs::write(&plain, VALID).unwrap();
+        fs::set_permissions(&plain, fs::Permissions::from_mode(0o640)).unwrap();
+        save_profile_toml(&dir, "lap", &updated).unwrap();
+        assert_eq!(fs::read_to_string(&plain).unwrap(), updated);
         assert_eq!(
-            fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            fs::metadata(&plain).unwrap().permissions().mode() & 0o777,
             0o640
         );
-        assert_eq!(entries(&real_dir), vec!["desk.toml"]);
+    }
+
+    #[test]
+    fn serializer_output_round_trips_through_save() {
+        let tmp = TempDir::new("roundtrip");
+        let (profile, _) = from_toml(
+            "desk",
+            "description = \"d\"\nmatch = [\"desc:A\", \"desc:B\"]\nedp = \"disable\"\ngpu = \"dgpu\"\nhooks = [\"h\"]\npriority = 9\n[[monitor]]\noutput = \"desc:A\"\nmode = \"3840x2160@120\"\nscale = 1.5\nposition = [0, 0]\ntransform = 1\n[[monitor]]\noutput = \"eDP-1\"\nenabled = false\n[[workspace]]\nworkspace = \"1\"\nmonitor = \"desc:A\"\ndefault = true\n",
+        )
+        .unwrap();
+        save_profile_toml(&tmp.0, "desk", &crate::serialize::to_toml(&profile)).unwrap();
+        let (loaded, diags) = load_dir(&tmp.0);
+        assert!(diags.is_empty());
+        assert_eq!(loaded, vec![profile]);
     }
 
     #[test]
