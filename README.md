@@ -97,7 +97,22 @@ cargo build --release --features cli
 ./target/release/monitor-profiles show ultrawide-with-secondary
 ./target/release/monitor-profiles migrate path/to/legacy.lua
 ./target/release/monitor-profiles render ultrawide-with-secondary
+./target/release/monitor-profiles save desk edited.toml
 ```
+
+`save NAME [FILE]` reads TOML from `FILE`, or from stdin when `FILE` is `-` or
+omitted, and writes it as the per-user override
+`$XDG_CONFIG_HOME/hypr/profiles/NAME.toml` (or `$HOME/.config/hypr/profiles/`
+when `XDG_CONFIG_HOME` is unset). It never writes the system directory. If
+neither variable holds an absolute path, it exits non-zero and writes nothing.
+
+The content must parse with no warnings and at least one monitor, so a broken
+edit can never replace a working profile. The write is atomic because a temp
+file in the same directory is synced, parsed back, and only then renamed over
+the target. An existing file keeps its permissions. A profile path that is a
+symlink is refused rather than followed, so a save can never land outside the
+user directory. Library callers get the same behavior from
+`save_profile_toml(dir, name, text)` and `user_profiles_dir()`.
 
 ## Migration
 
